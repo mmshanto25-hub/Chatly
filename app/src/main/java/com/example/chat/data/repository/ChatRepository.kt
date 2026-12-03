@@ -9,6 +9,7 @@ import com.google.firebase.firestore.DocumentChange
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -209,19 +210,34 @@ class ChatRepository {
                 } ?: emptyList()
 
                 launch {
-                    val usersSnapshot = try {
-                        db.collection("users").get(com.google.firebase.firestore.Source.SERVER).await()
-                    } catch (_: Exception) {
-                        db.collection("users").get().await()
+                    val existingUserIds = try {
+                        val usersSnapshot = try {
+                            db.collection("users").get(com.google.firebase.firestore.Source.SERVER).await()
+                        } catch (error: Exception) {
+                            if (error is CancellationException) throw error
+                            db.collection("users").get().await()
+                        }
+                        usersSnapshot.documents.map { it.id }.toSet()
+                    } catch (error: Exception) {
+                        if (error is CancellationException) throw error
+                        Log.e(
+                            "ChatRepository",
+                            "Unable to verify conversation participants; showing conversations without filtering",
+                            error
+                        )
+                        null
                     }
-                    val existingUserIds = usersSnapshot?.documents?.map { it.id }?.toSet() ?: emptySet()
 
                     val validConversations = mutableListOf<Conversation>()
                     for (conv in rawConversations) {
                         if (conv.deletedFor.contains(userId)) continue
                         if (conv.type == "direct") {
                             val recipientId = conv.participantIds.firstOrNull { it != userId } ?: ""
-                            if (recipientId.isBlank() || existingUserIds.contains(recipientId)) {
+                            if (
+                                recipientId.isBlank() ||
+                                existingUserIds == null ||
+                                existingUserIds.contains(recipientId)
+                            ) {
                                 validConversations.add(conv)
                             }
                         } else {

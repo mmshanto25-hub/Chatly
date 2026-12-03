@@ -31,7 +31,7 @@ fun RegisterScreen(
         topBar = {
             TopAppBar(
                 title = { Text("Create Talky Account", fontWeight = FontWeight.Bold) },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
             )
         }
     ) { padding ->

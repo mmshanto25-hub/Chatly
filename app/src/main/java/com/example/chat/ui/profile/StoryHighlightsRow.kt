@@ -322,9 +322,8 @@ fun StoryHighlightsRow(
                     viewModel.sendStoryMessage(
                         story = story,
                         text = text,
-                        onConversationReady = { conversationId ->
-                            selectedStoryId = null
-                            onNavToChat(conversationId, story.userId, story.userName)
+                        onConversationReady = { _ ->
+                            Toast.makeText(context, "Reply sent", Toast.LENGTH_SHORT).show()
                         },
                         onError = { message ->
                             Toast.makeText(context, message, Toast.LENGTH_LONG).show()

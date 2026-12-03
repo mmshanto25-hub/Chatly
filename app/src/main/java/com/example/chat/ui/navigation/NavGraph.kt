@@ -32,6 +32,7 @@ import com.example.chat.ui.auth.LoginScreen
 import com.example.chat.ui.auth.RegisterScreen
 import com.example.chat.ui.chats.ChatListScreen
 import com.example.chat.ui.chats.ChatListViewModel
+import com.example.chat.ui.chats.NotificationScreen
 import com.example.chat.ui.contacts.UserSearchScreen
 import com.example.chat.ui.contacts.UserSearchViewModel
 import com.example.chat.ui.conversation.ConversationScreen
@@ -125,6 +126,20 @@ fun ChatNavGraph() {
                         navController.navigate("chats") {
                             popUpTo(0) { inclusive = true }
                         }
+                    },
+                    onNavToNotifications = { navController.navigate("notifications") }
+                )
+            }
+            composable("notifications") { backStackEntry ->
+                val chatsBackStackEntry = remember(backStackEntry) {
+                    navController.getBackStackEntry("chats")
+                }
+                val chatListViewModel: ChatListViewModel = viewModel(chatsBackStackEntry)
+                NotificationScreen(
+                    viewModel = chatListViewModel,
+                    onNavBack = { navController.popBackStack() },
+                    onOpenChat = { convId, recipientId, recipientName ->
+                        navController.navigate("conversation/$convId/$recipientId/$recipientName")
                     }
                 )
             }
@@ -176,7 +191,7 @@ fun ChatNavGraph() {
                                 kotlinx.coroutines.withContext(Dispatchers.IO) {
                                     val callRef = firestore.collection("calls").document()
                                     val callId = callRef.id
-                                    channelName = "test_${myId}_${recipientId}_${callId}"
+                                    channelName = "call_$callId"
 
                                     val recipientDoc = try {
                                         firestore.collection("users").document(recipientId).get().await()
@@ -199,6 +214,7 @@ fun ChatNavGraph() {
                                         "channelName" to channelName,
                                         "callerId" to myId,
                                         "receiverId" to recipientId,
+                                        "participantIds" to listOf(myId, recipientId),
                                         "receiverName" to recName,
                                         "receiverPhoto" to recPhoto,
                                         "callerName" to myName,

@@ -78,7 +78,8 @@ fun ChatListScreen(
     onNavToProfile: () -> Unit,
     onNavToSettings: () -> Unit,
     onNavToLogin: () -> Unit,
-    onSwitchAccount: () -> Unit
+    onSwitchAccount: () -> Unit,
+    onNavToNotifications: () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
@@ -121,7 +122,6 @@ fun ChatListScreen(
     }
 
     var showMenu by remember { mutableStateOf(false) }
-    var showNotifications by remember { mutableStateOf(false) }
     var selectedFilter by remember { mutableStateOf("All") }
     var searchQuery by remember { mutableStateOf("") }
     var isSearching by remember { mutableStateOf(false) }
@@ -149,15 +149,15 @@ fun ChatListScreen(
     var profileUserName by remember { mutableStateOf("") }
     var showUserProfile by remember { mutableStateOf(false) }
 
-    LaunchedEffect(showNotifications) {
-        if (showNotifications) {
-            viewModel.markAllNotificationsRead()
+    LaunchedEffect(uiState.pendingStoryViewer) {
+        uiState.pendingStoryViewer?.let { storyGroup ->
+            activeViewingAllStories = listOf(storyGroup)
+            activeViewingUserIndex = 0
+            activeViewingStoryIndex = 0
+            openStoryCommentsOnLaunch = true
+            notificationCommentId = uiState.pendingNotificationCommentId
+            viewModel.clearPendingStoryViewer()
         }
-    }
-
-    fun closeNotifications() {
-        showNotifications = false
-        viewModel.markAllNotificationsRead()
     }
 
     fun openUserProfile(userId: String, userName: String) {
@@ -242,10 +242,7 @@ fun ChatListScreen(
                             }
                         }
                     ) {
-                        IconButton(onClick = {
-                            showNotifications = true
-                            viewModel.markAllNotificationsRead()
-                        }) {
+                        IconButton(onClick = onNavToNotifications) {
                             Icon(Icons.Default.Notifications, contentDescription = "Notifications")
                         }
                     }
@@ -516,9 +513,8 @@ fun ChatListScreen(
                 viewModel.sendStoryMessage(
                     story = story,
                     text = text,
-                    onConversationReady = { conversationId ->
-                        activeViewingAllStories = null
-                        onNavToChat(conversationId, story.userId, story.userName)
+                    onConversationReady = { _ ->
+                        Toast.makeText(context, "Reply sent", Toast.LENGTH_SHORT).show()
                     },
                     onError = { message ->
                         Toast.makeText(context, message, Toast.LENGTH_LONG).show()
@@ -578,44 +574,11 @@ fun ChatListScreen(
         StoryViewersBottomSheet(
             story = story,
             users = uiState.usersMap,
+            onUserClick = { userId, userName ->
+                storyForViewers = null
+                openUserProfile(userId, userName)
+            },
             onDismiss = { storyForViewers = null }
-        )
-    }
-
-    if (showNotifications) {
-        NotificationsDialog(
-            notifications = uiState.notifications,
-            error = uiState.notificationError,
-            onDismiss = ::closeNotifications,
-            onOpenNotification = { notification ->
-                viewModel.markNotificationAsRead(notification.notificationId)
-                when {
-                    notification.storyId.isNotBlank() -> {
-                        viewModel.loadStoryForNotification(
-                            notification = notification,
-                            onLoaded = { storyGroup ->
-                                closeNotifications()
-                                activeViewingAllStories = listOf(storyGroup)
-                                activeViewingUserIndex = 0
-                                activeViewingStoryIndex = 0
-                                openStoryCommentsOnLaunch = true
-                                notificationCommentId = notification.commentId
-                            },
-                            onError = { message ->
-                                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
-                            }
-                        )
-                    }
-                    notification.conversationId.isNotBlank() -> {
-                        closeNotifications()
-                        onNavToChat(
-                            notification.conversationId,
-                            notification.actorId,
-                            notification.actorName
-                        )
-                    }
-                }
-            }
         )
     }
 

@@ -254,7 +254,7 @@ fun AlbumGridDialog(
                                     Icon(Icons.Default.Close, contentDescription = "Close")
                                 }
                             },
-                            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+                            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
                         )
                     }
                 ) { padding ->

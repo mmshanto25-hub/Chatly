@@ -64,12 +64,12 @@ dependencies {
     implementation(libs.compose.ui.graphics)
     implementation(libs.compose.ui.tooling.preview)
     implementation(libs.compose.material3)
-    implementation("androidx.compose.material:material-icons-extended")
+    implementation(libs.compose.material.icons.extended)
     implementation(libs.activity.compose)
     implementation(libs.navigation.compose)
     implementation(libs.lifecycle.viewmodel.compose)
     implementation(libs.lifecycle.runtime.compose)
-    implementation("androidx.lifecycle:lifecycle-process:2.8.7")
+    implementation(libs.lifecycle.process)
     debugImplementation(libs.compose.ui.tooling)
 
     // Coroutines
@@ -82,13 +82,14 @@ dependencies {
     implementation(libs.firebase.firestore)
     implementation(libs.firebase.storage)
     implementation(libs.firebase.messaging)
+    implementation(libs.firebase.functions)
 
     // Coil
     implementation(libs.coil.compose)
-    implementation("io.coil-kt:coil-video:2.7.0")
+    implementation(libs.coil.video)
 
     // Agora RTC SDK
-    implementation("io.agora.rtc:full-sdk:4.3.0")
+    implementation(libs.agora.rtc)
 
     testImplementation(libs.junit)
     androidTestImplementation(libs.ext.junit)

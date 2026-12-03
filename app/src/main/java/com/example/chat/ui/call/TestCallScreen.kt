@@ -38,6 +38,7 @@ import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.functions.FirebaseFunctions
 import io.agora.rtc2.ChannelMediaOptions
 import io.agora.rtc2.Constants
 import io.agora.rtc2.IRtcEngineEventHandler
@@ -45,10 +46,33 @@ import io.agora.rtc2.RtcEngine
 import io.agora.rtc2.RtcEngineConfig
 import io.agora.rtc2.video.VideoCanvas
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 import java.util.Locale
 
 const val AGORA_APP_ID = "babf1a2037454642a16ea4570feb3f75"
 const val AGORA_CHANNEL = "test"
+private const val AGORA_FUNCTION_REGION = "asia-southeast1"
+
+private data class AgoraRtcToken(val value: String, val uid: Int)
+
+private suspend fun requestAgoraRtcToken(channelName: String): AgoraRtcToken {
+    val result = FirebaseFunctions.getInstance(AGORA_FUNCTION_REGION)
+        .getHttpsCallable("generateAgoraRtcToken")
+        .call(mapOf("channelName" to channelName))
+        .await()
+    val data = result.getData() as? Map<*, *>
+        ?: throw IllegalStateException("The token service returned an invalid response.")
+    val token = data["token"] as? String
+        ?: throw IllegalStateException("The token service did not return a token.")
+    val uid = (data["uid"] as? Number)?.toInt()
+        ?: throw IllegalStateException("The token service did not return a valid user ID.")
+
+    if (token.isBlank() || uid <= 0) {
+        throw IllegalStateException("The token service returned invalid call credentials.")
+    }
+    return AgoraRtcToken(token, uid)
+}
 
 @Composable
 fun TestCallScreen(
@@ -59,6 +83,16 @@ fun TestCallScreen(
     val context = LocalContext.current
 
     val isAudioCall = callType.equals("audio", ignoreCase = true)
+    var hasCallPermissions by remember(callType) {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED &&
+                (isAudioCall ||
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                    PackageManager.PERMISSION_GRANTED)
+        )
+    }
+    val callScope = rememberCoroutineScope()
     var isJoined by remember { mutableStateOf(false) }
     var remoteUid by remember { mutableStateOf<Int?>(null) }
     var isMuted by remember { mutableStateOf(false) }
@@ -124,20 +158,21 @@ fun TestCallScreen(
     ) { permissions ->
         val audioGranted = permissions[Manifest.permission.RECORD_AUDIO] ?: false
         val cameraGranted = permissions[Manifest.permission.CAMERA] ?: false
-        if (!audioGranted || (!isAudioCall && !cameraGranted)) {
+        hasCallPermissions = audioGranted && (isAudioCall || cameraGranted)
+        if (!hasCallPermissions) {
             Toast.makeText(context, "Permissions are required for call", Toast.LENGTH_SHORT).show()
         }
     }
 
-    LaunchedEffect(callType) {
-        val audioPermission = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO)
-        val cameraPermission = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA)
-        if (audioPermission != PackageManager.PERMISSION_GRANTED || (!isAudioCall && cameraPermission != PackageManager.PERMISSION_GRANTED)) {
+    LaunchedEffect(channelName, callType, hasCallPermissions) {
+        if (!hasCallPermissions) {
             val perms = if (isAudioCall) arrayOf(Manifest.permission.RECORD_AUDIO) else arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
             permissionLauncher.launch(perms)
+            return@LaunchedEffect
         }
 
         try {
+            val callToken = requestAgoraRtcToken(channelName)
             val config = RtcEngineConfig().apply {
                 mContext = context
                 mAppId = AGORA_APP_ID
@@ -168,6 +203,20 @@ fun TestCallScreen(
                         super.onConnectionStateChanged(state, reason)
                         Log.d("AgoraCall", "Connection state changed: state=$state, reason=$reason")
                     }
+
+                    override fun onTokenPrivilegeWillExpire(token: String?) {
+                        callScope.launch {
+                            try {
+                                val renewedToken = requestAgoraRtcToken(channelName)
+                                val result = rtcEngine?.renewToken(renewedToken.value)
+                                if (result != 0) {
+                                    Log.e("AgoraCall", "Failed to renew token, Agora error code: $result")
+                                }
+                            } catch (error: Exception) {
+                                Log.e("AgoraCall", "Failed to renew Agora call token", error)
+                            }
+                        }
+                    }
                 }
             }
             val engine = RtcEngine.create(config)
@@ -195,12 +244,16 @@ fun TestCallScreen(
                     publishMicrophoneTrack = true
                     publishCameraTrack = !isAudioCall
                 }
-                val result = engine.joinChannel("", channelName, 0, options)
+                val result = engine.joinChannel(callToken.value, channelName, callToken.uid, options)
                 Log.d("AgoraCall", "joinChannel result: $result for channel $channelName")
+                if (result != 0) {
+                    Toast.makeText(context, "Failed to join call (Agora error $result).", Toast.LENGTH_LONG).show()
+                }
             } catch (e: Exception) {
-                Log.e("AgoraCall", "Error joining channel: ${e.message}")
+                Log.e("AgoraCall", "Error joining channel", e)
             }
         } catch (e: Exception) {
+            Log.e("AgoraCall", "Failed to initialize Agora call", e)
             Toast.makeText(context, "Failed to initialize Agora Engine: ${e.message}", Toast.LENGTH_LONG).show()
         }
     }

@@ -12,6 +12,7 @@ import com.example.chat.data.model.User
 import com.example.chat.data.repository.AuthRepository
 import com.example.chat.data.repository.ChatRepository
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
@@ -43,44 +44,63 @@ class ConversationViewModel(
     private val _uiState = MutableStateFlow(ConversationUiState())
     val uiState: StateFlow<ConversationUiState> = _uiState.asStateFlow()
 
+    private var conversationListener: ListenerRegistration? = null
+    private var recipientListener: ListenerRegistration? = null
+    private var currentObservedRecipientId: String? = null
+
     init {
         loadData()
     }
 
+    override fun onCleared() {
+        super.onCleared()
+        conversationListener?.remove()
+        recipientListener?.remove()
+        try {
+            mediaRecorder?.stop()
+        } catch (_: Exception) {}
+        try {
+            mediaRecorder?.release()
+        } catch (_: Exception) {}
+        mediaRecorder = null
+    }
+
     private fun loadData() {
-        viewModelScope.launch {
-            // Realtime listener for conversation
-            firestore.collection("conversations").document(conversationId)
-                .addSnapshotListener { doc, _ ->
-                    val conversation = doc?.toObject(Conversation::class.java)
-                    if (conversation != null) {
-                        val recipientId = conversation.participantIds.firstOrNull { it != currentUserId } ?: ""
-                        val recipientPhoto = conversation.participantPhotos[recipientId] ?: ""
+        conversationListener?.remove()
+        conversationListener = firestore.collection("conversations").document(conversationId)
+            .addSnapshotListener { doc, _ ->
+                val conversation = doc?.toObject(Conversation::class.java)
+                if (conversation != null) {
+                    val recipientId = conversation.participantIds.firstOrNull { it != currentUserId } ?: ""
+                    val recipientPhoto = conversation.participantPhotos[recipientId] ?: ""
 
-                        _uiState.update {
-                            it.copy(
-                                conversation = conversation,
-                                recipientPhoto = recipientPhoto
-                            )
-                        }
+                    _uiState.update {
+                        it.copy(
+                            conversation = conversation,
+                            recipientPhoto = recipientPhoto
+                        )
+                    }
 
-                        if (recipientId.isNotBlank()) {
-                            firestore.collection("users").document(recipientId).addSnapshotListener { userDoc, _ ->
-                                val user = userDoc?.toObject(User::class.java)
-                                if (user != null) {
-                                    _uiState.update {
-                                        it.copy(
-                                            recipientPhoto = user.photoUrl.ifBlank { recipientPhoto },
-                                            recipientIsOnline = user.isOnline,
-                                            recipientLastSeenAt = user.lastSeenAt
-                                        )
-                                    }
+                    if (recipientId.isNotBlank() && recipientId != currentObservedRecipientId) {
+                        currentObservedRecipientId = recipientId
+                        recipientListener?.remove()
+                        recipientListener = firestore.collection("users").document(recipientId).addSnapshotListener { userDoc, _ ->
+                            val user = userDoc?.toObject(User::class.java)
+                            if (user != null) {
+                                _uiState.update {
+                                    it.copy(
+                                        recipientPhoto = user.photoUrl.ifBlank { recipientPhoto },
+                                        recipientIsOnline = user.isOnline,
+                                        recipientLastSeenAt = user.lastSeenAt
+                                    )
                                 }
                             }
                         }
                     }
                 }
+            }
 
+        viewModelScope.launch {
             chatRepository.getMessagesFlow(conversationId).collect { messages ->
                 _uiState.update { it.copy(messages = messages, isLoading = false) }
                 markMessagesAsSeen(messages)

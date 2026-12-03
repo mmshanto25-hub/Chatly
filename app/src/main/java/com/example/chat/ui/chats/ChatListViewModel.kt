@@ -19,6 +19,7 @@ import com.example.chat.data.repository.AuthRepository
 import com.example.chat.data.repository.ChatRepository
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
@@ -31,6 +32,17 @@ class ChatListViewModel : ViewModel() {
 
     internal val _uiState = MutableStateFlow(ChatListUiState())
     val uiState: StateFlow<ChatListUiState> = _uiState.asStateFlow()
+
+    private var usersListener: ListenerRegistration? = null
+    private var storiesListener: ListenerRegistration? = null
+    private var notificationsListener: ListenerRegistration? = null
+
+    override fun onCleared() {
+        super.onCleared()
+        usersListener?.remove()
+        storiesListener?.remove()
+        notificationsListener?.remove()
+    }
 
     init {
         FcmTokenManager.syncCurrentUserToken()
@@ -64,7 +76,8 @@ class ChatListViewModel : ViewModel() {
             val user = authRepository.getCurrentUserData()
             _uiState.update { it.copy(currentUser = user) }
 
-            FirebaseFirestore.getInstance().collection("users").addSnapshotListener { snapshot, _ ->
+            usersListener?.remove()
+            usersListener = FirebaseFirestore.getInstance().collection("users").addSnapshotListener { snapshot, _ ->
                 if (snapshot != null) {
                     val map = snapshot.documents.mapNotNull { it.toObject(User::class.java) }
                         .associateBy { it.uid }
@@ -108,12 +121,15 @@ class ChatListViewModel : ViewModel() {
                     }
                     markIncomingMessagesAsDelivered(convs)
                 }
+            } else {
+                _uiState.update { it.copy(isLoading = false) }
             }
         }
     }
 
     private fun loadStories() {
-        FirebaseFirestore.getInstance().collection("stories")
+        storiesListener?.remove()
+        storiesListener = FirebaseFirestore.getInstance().collection("stories")
             .addSnapshotListener { snapshot, error ->
                 if (error != null || snapshot == null) return@addSnapshotListener
                 val allStories = snapshot.documents.mapNotNull { it.toObject(Story::class.java) }
@@ -155,6 +171,14 @@ class ChatListViewModel : ViewModel() {
             }
     }
 
+    fun setPendingStoryViewer(storyGroup: UserStories, commentId: String) {
+        _uiState.update { it.copy(pendingStoryViewer = storyGroup, pendingNotificationCommentId = commentId) }
+    }
+
+    fun clearPendingStoryViewer() {
+        _uiState.update { it.copy(pendingStoryViewer = null, pendingNotificationCommentId = "") }
+    }
+
     fun loadStoryForNotification(
         notification: AppNotification,
         onLoaded: (UserStories) -> Unit,
@@ -192,7 +216,8 @@ class ChatListViewModel : ViewModel() {
 
     private fun loadNotifications() {
         if (currentUserId.isBlank()) return
-        FirebaseFirestore.getInstance()
+        notificationsListener?.remove()
+        notificationsListener = FirebaseFirestore.getInstance()
             .collection("users")
             .document(currentUserId)
             .collection("notifications")
