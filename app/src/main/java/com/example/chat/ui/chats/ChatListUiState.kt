@@ -25,5 +25,7 @@ data class ChatListUiState(
     val showArchived: Boolean = false,
     val isLoading: Boolean = true,
     val isUploadingStory: Boolean = false,
-    val storyUploadError: String? = null
+    val storyUploadError: String? = null,
+    val pendingStoryViewer: UserStories? = null,
+    val pendingNotificationCommentId: String = ""
 )

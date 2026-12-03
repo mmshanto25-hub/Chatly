@@ -5,7 +5,9 @@ import com.example.chat.core.utils.FcmTokenManager
 import com.example.chat.data.model.User
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 
 class AuthRepository {
     private val auth: FirebaseAuth? = try {
@@ -80,7 +82,19 @@ class AuthRepository {
                 isOnline = true,
                 lastSeenAt = null
             )
-            db.collection("users").document(uid).set(user).await()
+            try {
+                db.collection("users").document(uid).set(user).await()
+            } catch (writeError: Exception) {
+                try {
+                    withContext(NonCancellable) {
+                        authResult.user?.delete()?.await()
+                    }
+                } catch (cleanupError: Exception) {
+                    writeError.addSuppressed(cleanupError)
+                    Log.e("AuthRepository", "Failed to remove account after profile creation failed", cleanupError)
+                }
+                throw writeError
+            }
             Result.success(Unit)
         } catch (e: Exception) {
             Result.failure(e)

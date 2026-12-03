@@ -6,6 +6,7 @@ import com.example.chat.data.model.Conversation
 import com.example.chat.data.model.User
 import com.example.chat.data.repository.AuthRepository
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
@@ -51,6 +52,10 @@ class UserSearchViewModel : ViewModel() {
     val uiState: StateFlow<UserSearchUiState> = _uiState.asStateFlow()
     private var chatContactIds: Set<String> = emptySet()
 
+    private var allUsersListener: ListenerRegistration? = null
+    private var chatContactsListener: ListenerRegistration? = null
+    private var callLogsListener: ListenerRegistration? = null
+
     init {
         loadAllUsers()
         loadChatContacts()
@@ -63,6 +68,13 @@ class UserSearchViewModel : ViewModel() {
         }
     }
 
+    override fun onCleared() {
+        super.onCleared()
+        allUsersListener?.remove()
+        chatContactsListener?.remove()
+        callLogsListener?.remove()
+    }
+
     fun selectTab(tabIndex: Int) {
         _uiState.update { it.copy(selectedTab = tabIndex) }
         updateSearchQuery(uiState.value.searchQuery)
@@ -70,7 +82,8 @@ class UserSearchViewModel : ViewModel() {
 
     private fun loadAllUsers() {
         _uiState.update { it.copy(isLoading = true) }
-        firestore.collection("users").addSnapshotListener { snapshot, error ->
+        allUsersListener?.remove()
+        allUsersListener = firestore.collection("users").addSnapshotListener { snapshot, error ->
             if (error != null) {
                 _uiState.update { it.copy(isLoading = false, errorMessage = error.localizedMessage) }
                 return@addSnapshotListener
@@ -92,7 +105,8 @@ class UserSearchViewModel : ViewModel() {
 
     private fun loadChatContacts() {
         if (currentUserId.isBlank()) return
-        firestore.collection("conversations")
+        chatContactsListener?.remove()
+        chatContactsListener = firestore.collection("conversations")
             .whereArrayContains("participantIds", currentUserId)
             .addSnapshotListener { snapshot, error ->
                 if (error != null || snapshot == null) return@addSnapshotListener
@@ -111,26 +125,26 @@ class UserSearchViewModel : ViewModel() {
 
     private fun loadCallLogs() {
         if (currentUserId.isBlank()) return
-        firestore.collection("calls")
+        callLogsListener?.remove()
+        callLogsListener = firestore.collection("calls")
+            .whereArrayContains("participantIds", currentUserId)
             .addSnapshotListener { snapshot, error ->
                 if (error != null || snapshot == null) return@addSnapshotListener
                 val logs = snapshot.documents.mapNotNull { doc ->
                     val callerId = doc.getString("callerId") ?: ""
                     val receiverId = doc.getString("receiverId") ?: ""
-                    if (callerId == currentUserId || receiverId == currentUserId) {
-                        val isOutgoing = (callerId == currentUserId)
-                        CallHistoryLog(
-                            callId = doc.id,
-                            channelName = doc.getString("channelName") ?: "",
-                            otherPersonId = if (isOutgoing) receiverId else callerId,
-                            otherPersonName = if (isOutgoing) (doc.getString("receiverName") ?: "User") else (doc.getString("callerName") ?: "User"),
-                            otherPersonPhoto = if (isOutgoing) (doc.getString("receiverPhoto") ?: "") else (doc.getString("callerPhoto") ?: ""),
-                            callType = doc.getString("callType") ?: "audio",
-                            status = doc.getString("status") ?: "calling",
-                            isOutgoing = isOutgoing,
-                            timestamp = doc.getLong("timestamp") ?: System.currentTimeMillis()
-                        )
-                    } else null
+                    val isOutgoing = (callerId == currentUserId)
+                    CallHistoryLog(
+                        callId = doc.id,
+                        channelName = doc.getString("channelName") ?: "",
+                        otherPersonId = if (isOutgoing) receiverId else callerId,
+                        otherPersonName = if (isOutgoing) (doc.getString("receiverName") ?: "User") else (doc.getString("callerName") ?: "User"),
+                        otherPersonPhoto = if (isOutgoing) (doc.getString("receiverPhoto") ?: "") else (doc.getString("callerPhoto") ?: ""),
+                        callType = doc.getString("callType") ?: "audio",
+                        status = doc.getString("status") ?: "calling",
+                        isOutgoing = isOutgoing,
+                        timestamp = doc.getLong("timestamp") ?: System.currentTimeMillis()
+                    )
                 }.sortedByDescending { it.timestamp }
 
                 _uiState.update { it.copy(callLogs = logs) }
@@ -292,7 +306,7 @@ class UserSearchViewModel : ViewModel() {
             try {
                 val callRef = firestore.collection("calls").document()
                 val callId = callRef.id
-                val channelName = "test_${currentUserId}_${recipient.uid}_${callId}"
+                val channelName = "call_$callId"
 
                 val currentUserDoc = try {
                     firestore.collection("users").document(currentUserId).get().await()
@@ -314,9 +328,10 @@ class UserSearchViewModel : ViewModel() {
                     "callId" to callId,
                     "channelName" to channelName,
                     "callerId" to currentUserId,
+                    "receiverId" to recipient.uid,
+                    "participantIds" to listOf(currentUserId, recipient.uid),
                     "callerName" to myName,
                     "callerPhoto" to myPhoto,
-                    "receiverId" to recipient.uid,
                     "receiverName" to recipientName,
                     "receiverPhoto" to recipientPhoto,
                     "callType" to callType,

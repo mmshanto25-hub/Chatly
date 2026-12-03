@@ -2,10 +2,10 @@ package com.example.chat.ui.conversation.components
 
 import android.app.DownloadManager
 import android.content.Context
-import android.net.Uri
 import android.os.Environment
 import android.widget.Toast
 import androidx.compose.ui.graphics.Color
+import androidx.core.net.toUri
 
 fun formatLastSeen(presence: String, lastSeenAt: Long): String {
     if (presence.equals("online", ignoreCase = true)) return "online"
@@ -87,7 +87,7 @@ fun downloadMedia(context: Context, mediaUrl: String, isVideo: Boolean) {
     try {
         val ext = if (isVideo) "mp4" else "jpg"
         val title = if (isVideo) "Video File" else "Image File"
-        val request = DownloadManager.Request(Uri.parse(mediaUrl))
+        val request = DownloadManager.Request(mediaUrl.toUri())
             .setTitle(title)
             .setDescription("Downloading $title...")
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)

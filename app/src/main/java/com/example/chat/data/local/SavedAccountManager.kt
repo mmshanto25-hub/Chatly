@@ -1,6 +1,7 @@
 package com.example.chat.data.local
 
 import android.content.Context
+import androidx.core.content.edit
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -53,6 +54,6 @@ object SavedAccountManager {
         }
 
         val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putString(KEY_ACCOUNTS, jsonArray.toString()).apply()
+        prefs.edit { putString(KEY_ACCOUNTS, jsonArray.toString()) }
     }
 }

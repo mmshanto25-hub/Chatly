@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ChatBubbleOutline
@@ -68,91 +69,150 @@ import kotlinx.coroutines.launch
 import java.util.Calendar
 import java.util.Locale
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NotificationsDialog(
-    notifications: List<AppNotification>,
-    error: String?,
-    onDismiss: () -> Unit,
-    onOpenNotification: (AppNotification) -> Unit
+fun NotificationScreen(
+    viewModel: ChatListViewModel,
+    onNavBack: () -> Unit,
+    onOpenChat: (conversationId: String, recipientId: String, recipientName: String) -> Unit
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Notifications") },
-        text = {
+    val uiState by viewModel.uiState.collectAsState()
+    val context = LocalContext.current
+
+    LaunchedEffect(Unit) {
+        viewModel.markAllNotificationsRead()
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Notifications", fontWeight = FontWeight.Bold) },
+                navigationIcon = {
+                    IconButton(onClick = onNavBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
+            )
+        }
+    ) { padding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+        ) {
             when {
-                error != null -> Text(error, color = MaterialTheme.colorScheme.error)
-                notifications.isEmpty() -> Text("You're all caught up.")
-                else -> LazyColumn(
-                    modifier = Modifier.heightIn(max = 520.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    items(notifications, key = { it.notificationId }) { notification ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { onOpenNotification(notification) }
-                                .background(
-                                    if (notification.isRead) Color.Transparent
-                                    else MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
-                                )
-                                .padding(10.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Surface(
+                uiState.notificationError != null -> {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(uiState.notificationError!!, color = MaterialTheme.colorScheme.error)
+                    }
+                }
+                uiState.notifications.isEmpty() -> {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(
+                            "You're all caught up.",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                else -> {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(uiState.notifications, key = { it.notificationId }) { notification ->
+                            Row(
                                 modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(CircleShape),
-                                color = MaterialTheme.colorScheme.secondaryContainer
-                            ) {
-                                if (notification.actorPhoto.isNotBlank()) {
-                                    AsyncImage(
-                                        model = notification.actorPhoto,
-                                        contentDescription = null,
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentScale = ContentScale.Crop
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        viewModel.markNotificationAsRead(notification.notificationId)
+                                        when {
+                                            notification.storyId.isNotBlank() -> {
+                                                viewModel.loadStoryForNotification(
+                                                    notification = notification,
+                                                    onLoaded = { storyGroup ->
+                                                        viewModel.setPendingStoryViewer(storyGroup, notification.commentId)
+                                                        onNavBack()
+                                                    },
+                                                    onError = { message ->
+                                                        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                                                    }
+                                                )
+                                            }
+                                            notification.conversationId.isNotBlank() -> {
+                                                onNavBack()
+                                                onOpenChat(
+                                                    notification.conversationId,
+                                                    notification.actorId,
+                                                    notification.actorName
+                                                )
+                                            }
+                                        }
+                                    }
+                                    .background(
+                                        if (notification.isRead) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+                                        else MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
                                     )
-                                } else {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Text(
-                                            notification.actorName.take(1).uppercase(Locale.getDefault()),
-                                            fontWeight = FontWeight.Bold
+                                    .padding(12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Surface(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(CircleShape),
+                                    color = MaterialTheme.colorScheme.secondaryContainer
+                                ) {
+                                    if (notification.actorPhoto.isNotBlank()) {
+                                        AsyncImage(
+                                            model = notification.actorPhoto,
+                                            contentDescription = null,
+                                            modifier = Modifier.fillMaxSize(),
+                                            contentScale = ContentScale.Crop
                                         )
+                                    } else {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Text(
+                                                notification.actorName.take(1).uppercase(Locale.getDefault()),
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
                                     }
                                 }
-                            }
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Text(
-                                    text = "${notification.actorName} ${notification.message}",
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
-                                Text(
-                                    text = DateFormat.format("MMM d, h:mm a", notification.createdAt).toString(),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            if (!notification.isRead) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(8.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.primary)
-                                )
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = "${notification.actorName} ${notification.message}",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = DateFormat.format("MMM d, h:mm a", notification.createdAt).toString(),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                if (!notification.isRead) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.primary)
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Done") }
         }
-    )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -160,6 +220,7 @@ fun NotificationsDialog(
 internal fun StoryViewersBottomSheet(
     story: Story,
     users: Map<String, User>,
+    onUserClick: (userId: String, userName: String) -> Unit = { _, _ -> },
     onDismiss: () -> Unit
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
@@ -215,7 +276,11 @@ internal fun StoryViewersBottomSheet(
                                 ?: user?.username?.takeIf { it.isNotBlank() }
                                 ?: "User"
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { onUserClick(userId, name) }
+                                    .padding(4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
