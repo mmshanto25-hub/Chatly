@@ -13,6 +13,14 @@ Chatly is a production-ready, modern native Android real-time messaging applicat
 - **Robust State Handling**: Loading, empty, and error states across all screens.
 - **Security**: Firestore security rules ensuring only conversation participants can access private chat history.
 
+## Performance Defaults
+
+- Conversation messages stream the latest 20 items; scrolling to older messages fetches another page of 20.
+- Selected images are resized to at most 800 px and encoded as WebP under 150 KB before upload. Media uploads stream from disk instead of buffering the full file in memory.
+- Coil image caching is bounded to 12% of the app memory cache and 96 MB on disk.
+- Voice recordings use mono 32 kbps Opus on Android 10+; Android 8-9 uses mono AMR-NB for compatibility.
+- Videos are uploaded as selected and are not transcoded on-device yet. The 60 fps, sub-second startup, and low-bandwidth targets require profiling on representative 2 GB devices and networks; they are not guaranteed by the emulator smoke test.
+
 ---
 
 ## Firebase Setup Instructions

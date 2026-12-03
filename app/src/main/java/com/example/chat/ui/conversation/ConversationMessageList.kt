@@ -92,13 +92,26 @@ fun ConversationMessageList(
     onReactToMessage: (messageId: String, emoji: String) -> Unit,
     onOpenImageGallery: (Pair<List<String>, Int>) -> Unit,
     onOpenAlbum: (List<String>) -> Unit,
-    onOpenUserProfile: (userId: String, userName: String) -> Unit
+    onOpenUserProfile: (userId: String, userName: String) -> Unit,
+    onLoadOlderMessages: () -> Unit
 ) {
         val bubbleColorMe = getThemeBubbleColor(themeColor, true)
         val bubbleColorOther = getThemeBubbleColor(themeColor, false)
         val bgColor = getThemeBackgroundColor(themeColor)
 
         val reversedMessages = remember(uiState.messages) { uiState.messages.reversed() }
+
+        LaunchedEffect(listState) {
+            snapshotFlow {
+                val layout = listState.layoutInfo
+                val lastVisibleIndex = layout.visibleItemsInfo.lastOrNull()?.index ?: 0
+                lastVisibleIndex to layout.totalItemsCount
+            }.collect { (lastVisibleIndex, totalItemsCount) ->
+                if (lastVisibleIndex >= totalItemsCount - 2) {
+                    onLoadOlderMessages()
+                }
+            }
+        }
 
         Box(
             modifier = Modifier
@@ -115,7 +128,6 @@ fun ConversationMessageList(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 item { Spacer(modifier = Modifier.height(8.dp)) }
-
                 items(
                     items = reversedMessages,
                     key = { it.messageId },
@@ -494,6 +506,11 @@ fun ConversationMessageList(
 
                 }
                 item { Spacer(modifier = Modifier.height(8.dp)) }
+            }
+            if (uiState.isLoadingOlderMessages) {
+                CircularProgressIndicator(
+                    modifier = Modifier.align(Alignment.TopCenter).padding(8.dp).size(20.dp)
+                )
             }
         }
 }

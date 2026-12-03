@@ -578,7 +578,7 @@ fun ConversationScreen(
         onDismiss = { showRecipientProfileDialog = false }
     )
 
-    LaunchedEffect(uiState.messages.size) {
+    LaunchedEffect(uiState.messages.lastOrNull()?.messageId) {
         if (uiState.messages.isNotEmpty()) {
             listState.animateScrollToItem(0)
         }
@@ -879,7 +879,8 @@ fun ConversationScreen(
                     profileRecipientName = userName
                     showRecipientProfileDialog = true
                 }
-            }
+            },
+            onLoadOlderMessages = viewModel::loadOlderMessages
         )
     }
 }

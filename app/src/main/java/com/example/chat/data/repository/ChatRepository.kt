@@ -6,6 +6,7 @@ import com.example.chat.data.model.Conversation
 import com.example.chat.data.model.Message
 import com.example.chat.data.model.User
 import com.google.firebase.firestore.DocumentChange
+import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
@@ -283,6 +284,8 @@ class ChatRepository {
             .document(conversationId)
             .collection("messages")
             .orderBy("createdAt", Query.Direction.ASCENDING)
+            .orderBy(FieldPath.documentId(), Query.Direction.ASCENDING)
+            .limitToLast(MESSAGE_PAGE_SIZE)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
                     trySend(emptyList())
@@ -294,6 +297,23 @@ class ChatRepository {
                 trySend(messages)
             }
         awaitClose { listener.remove() }
+    }
+
+    suspend fun getOlderMessages(conversationId: String, oldestMessage: Message): List<Message> {
+        val db = firestore ?: throw IllegalStateException("Firestore not initialized")
+        val snapshot = db.collection("conversations")
+            .document(conversationId)
+            .collection("messages")
+            .orderBy("createdAt", Query.Direction.DESCENDING)
+            .orderBy(FieldPath.documentId(), Query.Direction.DESCENDING)
+            .startAfter(oldestMessage.createdAt, oldestMessage.messageId)
+            .limit(MESSAGE_PAGE_SIZE)
+            .get()
+            .await()
+
+        return snapshot.documents.mapNotNull { doc ->
+            doc.toObject(Message::class.java)?.copy(messageId = doc.id)
+        }.asReversed()
     }
 
     suspend fun sendMessage(
@@ -502,5 +522,9 @@ class ChatRepository {
                 .delete()
                 .await()
         } catch (_: Exception) {}
+    }
+
+    companion object {
+        const val MESSAGE_PAGE_SIZE = 20L
     }
 }

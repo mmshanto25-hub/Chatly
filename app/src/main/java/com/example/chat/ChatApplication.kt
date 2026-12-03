@@ -19,13 +19,13 @@ class ChatApplication : Application(), ImageLoaderFactory {
         return ImageLoader.Builder(this)
             .memoryCache {
                 MemoryCache.Builder(this)
-                    .maxSizePercent(0.25)
+                    .maxSizePercent(0.12)
                     .build()
             }
             .diskCache {
                 DiskCache.Builder()
                     .directory(cacheDir.resolve("image_cache"))
-                    .maxSizeBytes(250 * 1024 * 1024)
+                    .maxSizeBytes(96 * 1024 * 1024)
                     .build()
             }
             .components {
@@ -34,7 +34,7 @@ class ChatApplication : Application(), ImageLoaderFactory {
             .respectCacheHeaders(false)
             .memoryCachePolicy(CachePolicy.ENABLED)
             .diskCachePolicy(CachePolicy.ENABLED)
-            .crossfade(true)
+            .crossfade(false)
             .allowHardware(true)
             .build()
     }
