@@ -3,6 +3,7 @@ package com.example.chat.ui.conversation
 import android.content.Context
 import android.media.MediaRecorder
 import android.net.Uri
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.chat.core.utils.CloudinaryUploader
@@ -29,7 +30,9 @@ data class ConversationUiState(
     val isUploading: Boolean = false,
     val uploadProgress: Int = 0,
     val replyingToMessage: Message? = null,
-    val isRecordingVoice: Boolean = false
+    val isRecordingVoice: Boolean = false,
+    val isLoadingOlderMessages: Boolean = false,
+    val hasMoreMessages: Boolean = true
 )
 
 class ConversationViewModel(
@@ -47,6 +50,9 @@ class ConversationViewModel(
     private var conversationListener: ListenerRegistration? = null
     private var recipientListener: ListenerRegistration? = null
     private var currentObservedRecipientId: String? = null
+    private var olderMessages: List<Message> = emptyList()
+    private var isLoadingOlderMessages = false
+    private var hasMoreMessages = true
 
     init {
         loadData()
@@ -102,8 +108,53 @@ class ConversationViewModel(
 
         viewModelScope.launch {
             chatRepository.getMessagesFlow(conversationId).collect { messages ->
-                _uiState.update { it.copy(messages = messages, isLoading = false) }
-                markMessagesAsSeen(messages)
+                val combinedMessages = (olderMessages + messages)
+                    .distinctBy { it.messageId }
+                    .sortedWith(compareBy<Message> { it.createdAt }.thenBy { it.messageId })
+                _uiState.update {
+                    it.copy(
+                        messages = combinedMessages,
+                        isLoading = false,
+                        hasMoreMessages = hasMoreMessages
+                    )
+                }
+                markMessagesAsSeen(combinedMessages)
+            }
+        }
+    }
+
+    fun loadOlderMessages() {
+        val oldestMessage = _uiState.value.messages.firstOrNull() ?: return
+        if (isLoadingOlderMessages || !hasMoreMessages) return
+
+        isLoadingOlderMessages = true
+        _uiState.update { it.copy(isLoadingOlderMessages = true) }
+        viewModelScope.launch {
+            try {
+                val page = chatRepository.getOlderMessages(conversationId, oldestMessage)
+                if (page.isEmpty()) {
+                    hasMoreMessages = false
+                } else {
+                    olderMessages = (olderMessages + page)
+                        .distinctBy { it.messageId }
+                        .sortedWith(compareBy<Message> { it.createdAt }.thenBy { it.messageId })
+                    if (page.size.toLong() < ChatRepository.MESSAGE_PAGE_SIZE) {
+                        hasMoreMessages = false
+                    }
+                }
+                _uiState.update { state ->
+                    state.copy(
+                        messages = (olderMessages + state.messages)
+                            .distinctBy { it.messageId }
+                            .sortedWith(compareBy<Message> { it.createdAt }.thenBy { it.messageId }),
+                        hasMoreMessages = hasMoreMessages
+                    )
+                }
+            } catch (error: Exception) {
+                Log.e("ConversationViewModel", "Failed to load older messages", error)
+            } finally {
+                isLoadingOlderMessages = false
+                _uiState.update { it.copy(isLoadingOlderMessages = false) }
             }
         }
     }
@@ -560,7 +611,12 @@ class ConversationViewModel(
         viewModelScope.launch {
             try {
                 _uiState.update { it.copy(isRecordingVoice = true) }
-                audioFile = File.createTempFile("voice_", ".3gp", context.cacheDir)
+                val supportsOpus = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q
+                audioFile = File.createTempFile(
+                    "voice_",
+                    if (supportsOpus) ".ogg" else ".3gp",
+                    context.cacheDir
+                )
                 mediaRecorder = (if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
                     MediaRecorder(context)
                 } else {
@@ -568,8 +624,16 @@ class ConversationViewModel(
                     MediaRecorder()
                 }).apply {
                     setAudioSource(MediaRecorder.AudioSource.MIC)
-                    setOutputFormat(MediaRecorder.OutputFormat.THREE_GPP)
-                    setAudioEncoder(MediaRecorder.AudioEncoder.AMR_NB)
+                    if (supportsOpus) {
+                        setOutputFormat(MediaRecorder.OutputFormat.OGG)
+                        setAudioEncoder(MediaRecorder.AudioEncoder.OPUS)
+                        setAudioEncodingBitRate(32_000)
+                    } else {
+                        setOutputFormat(MediaRecorder.OutputFormat.THREE_GPP)
+                        setAudioEncoder(MediaRecorder.AudioEncoder.AMR_NB)
+                        setAudioEncodingBitRate(12_200)
+                    }
+                    setAudioChannels(1)
                     setOutputFile(audioFile!!.absolutePath)
                     prepare()
                     start()
