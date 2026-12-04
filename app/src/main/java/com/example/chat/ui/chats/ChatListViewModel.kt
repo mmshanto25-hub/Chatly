@@ -6,8 +6,10 @@ import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.chat.ChatApplication
 import com.example.chat.core.utils.CloudinaryUploader
 import com.example.chat.core.utils.FcmTokenManager
+import com.example.chat.core.utils.NotificationHelper
 import com.example.chat.data.local.NotificationLocalManager
 import com.example.chat.data.local.SavedAccountManager
 import com.example.chat.data.model.AppNotification
@@ -17,6 +19,7 @@ import com.example.chat.data.model.StoryComment
 import com.example.chat.data.model.User
 import com.example.chat.data.repository.AuthRepository
 import com.example.chat.data.repository.ChatRepository
+import com.google.firebase.firestore.DocumentChange
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
@@ -228,6 +231,28 @@ class ChatListViewModel : ViewModel() {
                     return@addSnapshotListener
                 }
                 if (snapshot != null) {
+                    for (change in snapshot.documentChanges) {
+                        if (change.type == DocumentChange.Type.ADDED) {
+                            val notification = change.document.toObject(AppNotification::class.java).copy(notificationId = change.document.id)
+                            val isLocallyRead = NotificationLocalManager.isNotificationRead(
+                                userId = currentUserId,
+                                notificationId = notification.notificationId,
+                                createdAt = notification.createdAt
+                            )
+                            if (!isLocallyRead && notification.actorId != currentUserId && (System.currentTimeMillis() - notification.createdAt < 120_000L)) {
+                                NotificationHelper.showAppNotification(
+                                    context = ChatApplication.instance,
+                                    notificationId = notification.notificationId,
+                                    title = notification.actorName.ifBlank { "Talky" },
+                                    messageBody = notification.message,
+                                    storyId = notification.storyId,
+                                    commentId = notification.commentId,
+                                    conversationId = notification.conversationId
+                                )
+                            }
+                        }
+                    }
+
                     val notifications = snapshot.documents
                         .mapNotNull { it.toObject(AppNotification::class.java)?.copy(notificationId = it.id) }
                         .map { notification ->
