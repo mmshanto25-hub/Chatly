@@ -2,13 +2,12 @@ const admin = require("firebase-admin");
 const crypto = require("node:crypto");
 const { onDocumentCreated } = require("firebase-functions/v2/firestore");
 const { HttpsError, onCall } = require("firebase-functions/v2/https");
-const { defineSecret } = require("firebase-functions/params");
 const { RtcTokenBuilder, RtcRole } = require("agora-token");
 
 admin.initializeApp();
 
 const AGORA_APP_ID = "babf1a2037454642a16ea4570feb3f75";
-const agoraAppCertificate = defineSecret("AGORA_APP_CERTIFICATE");
+const agoraAppCertificate = process.env.AGORA_APP_CERTIFICATE;
 const AGORA_TOKEN_TTL_SECONDS = 60 * 60;
 
 function getAgoraUid(participantIds, userId) {
@@ -31,7 +30,6 @@ function getAgoraUid(participantIds, userId) {
 exports.generateAgoraRtcToken = onCall(
   {
     region: "asia-southeast1",
-    secrets: [agoraAppCertificate],
   },
   async (request) => {
     const userId = request.auth?.uid;
@@ -75,7 +73,7 @@ exports.generateAgoraRtcToken = onCall(
     const tokenExpiresAt = Math.floor(Date.now() / 1000) + AGORA_TOKEN_TTL_SECONDS;
     const token = RtcTokenBuilder.buildTokenWithUid(
       AGORA_APP_ID,
-      agoraAppCertificate.value(),
+      agoraAppCertificate,
       channelName,
       uid,
       RtcRole.PUBLISHER,
